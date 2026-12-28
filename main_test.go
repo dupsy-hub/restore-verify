@@ -200,3 +200,17 @@ func TestParseTarget(t *testing.T) {
 		t.Error("want an error for a time without a date and zone")
 	}
 }
+
+func TestReason(t *testing.T) {
+	if got := (Report{Pass: true, Checks: []CheckResult{{Name: "a", Pass: true}}}).Reason(); got != "" {
+		t.Errorf("PASS: got %q, want no reason", got)
+	}
+	r := Report{Checks: []CheckResult{{Name: "a", Pass: false}, {Name: "b", Pass: true}, {Name: "c", Pass: false}}}
+	if got := r.Reason(); got != "a; c" {
+		t.Errorf("got %q, want the failed checks", got)
+	}
+	r = Report{Error: "pg_ctl: could not start server\nlog line 1"}
+	if got := r.Reason(); got != "pg_ctl: could not start server" {
+		t.Errorf("got %q, want the first line of the error", got)
+	}
+}

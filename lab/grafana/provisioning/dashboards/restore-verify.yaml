@@ -1,0 +1,9 @@
+# Loads the dashboards kept in this repo.
+apiVersion: 1
+
+providers:
+  - name: restore-verify
+    type: file
+    allowUiUpdates: false
+    options:
+      path: /var/lib/grafana/dashboards

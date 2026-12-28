@@ -88,6 +88,45 @@ services:
     depends_on:
       - postgres
 
+  # Every restore-verify run is saved here, for Grafana.
+  results:
+    image: postgres:18.7-trixie
+    environment:
+      POSTGRES_DB: results
+      POSTGRES_PASSWORD: ${RESULTS_PASSWORD:?run scripts/up.sh}
+    ports:
+      - 127.0.0.1:15433:5432 # this machine only
+    volumes:
+      - ./lab/results.sql:/docker-entrypoint-initdb.d/results.sql:ro
+      - results-data:/var/lib/postgresql
+    healthcheck:
+      test: [CMD, pg_isready, -U, postgres, -d, results]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  # The dashboard: http://localhost:3000
+  grafana:
+    image: grafana/grafana:13.4.1
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?run scripts/up.sh}
+      RESULTS_PASSWORD: ${RESULTS_PASSWORD:?run scripts/up.sh}
+      # Anyone on this machine may look without logging in; changes need admin.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/restore-verify.json
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    ports:
+      - 127.0.0.1:3000:3000 # this machine only
+    volumes:
+      - ./lab/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./lab/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      results:
+        condition: service_healthy
+
 volumes:
   postgres-data:
   seaweedfs-data:
+  results-data:

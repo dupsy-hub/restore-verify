@@ -7,8 +7,8 @@ reports pass or fail, how long the restore took and how old the data was. It
 works with two kinds of backup: pg_dump and pgBackRest.
 
 > Status: both kinds of backup are restored and checked, a restore to the moment
-> before an accident is proven, and bad backups are caught. A Grafana dashboard
-> comes next.
+> before an accident is proven, bad backups are caught, and every result is on a
+> Grafana dashboard.
 
 ## The lab
 
@@ -18,13 +18,15 @@ A small "production" setup that runs on one machine with Docker:
 - **orders**: adds an order every 2 seconds, so the data keeps changing.
 - **seaweedfs**: S3-compatible storage, with a `backups` bucket.
 - **adminer**: a web page to look at the database.
+- **results** and **grafana**: every restore-verify run is saved, and shown on a
+  dashboard.
 
 ```bash
 scripts/up.sh    # start it (makes new passwords in work/ the first time)
 scripts/down.sh  # remove it all: containers, data, backups and passwords
 ```
 
-It needs Docker and about 200 MB of memory. Everything is open to this machine
+It needs Docker and about 400 MB of memory. Everything is open to this machine
 only:
 
 | What | Where |
@@ -33,6 +35,7 @@ only:
 | S3 | `http://127.0.0.1:8333`, and HTTPS on `8443` |
 | Database in the browser | <http://localhost:8080/?pgsql=postgres&username=postgres&db=shop> |
 | Backups in the browser | <http://localhost:8888/buckets/backups/> |
+| Dashboard | <http://localhost:3000> |
 
 The passwords are in `work/.env`.
 
@@ -135,6 +138,8 @@ scripts/remove-scratch.sh # remove the restored copy it leaves running
    noted time, and no further (`-target`, pgBackRest `--type=time`).
 5. The checks prove that every order from before the accident is back, and
    that nothing newer than the target came back.
+6. The lost orders are copied from the restored copy back into the live
+   database, next to the orders made since the accident.
 
 A real run:
 
@@ -156,8 +161,8 @@ RESULT: PASS
 
 In a terminal it stops at each step, so you can watch the orders disappear in
 Adminer, and it leaves the restored copy running (`-keep`) with an Adminer link
-to it. The live database stays damaged: the copy is where the lost orders can
-be taken from.
+to it. The live database is never restored over: only the lost orders go back
+into it, so nothing made after the accident is lost either.
 
 ## Bad backups: proving it says FAIL
 
@@ -179,15 +184,34 @@ scripts/bad-backup-drill.sh
 The bad pg_dump files go under `drills/` in the bucket, never `pgdump/`, and are
 removed at the end (`-prefix` tells the tool where to look). The missing-WAL
 case damages the newest pgBackRest backup, so the drill ends with a new full
-backup. Each case leaves a red FAIL report in `work/reports/`.
+backup, and proves it with a restore that must PASS. Each case leaves a red FAIL report in `work/reports/`.
+
+## The dashboard
+
+Every run of the tool adds a row to the `runs` table of a small results
+database ([`lab/results.sql`](lab/results.sql)): when, which kind, PASS or FAIL,
+the backup, restore time, data age and, on FAIL, why. Grafana reads it, with
+the data source and the dashboard kept in this repo
+([`lab/grafana/`](lab/grafana/)), so nothing is set up by hand.
+
+Open <http://localhost:3000>. It shows:
+
+- the latest result for pg_dump, pgBackRest and the point-in-time drill
+- restore time and data age over time, one line for each kind
+- the recent runs, with the reason for each FAIL
+
+Anyone on this machine can look without logging in. Changing it needs the
+`admin` login, with `GRAFANA_PASSWORD` from `work/.env`. Saving a result is
+optional: without `RESULTS_URL`, the tool runs the same and only skips it.
 
 ## Checks
 
 Every pull request starts the lab, checks that orders keep coming, makes two
 pg_dump backups and a pgBackRest backup, restores and checks both, and runs
-the accident drill and the bad-backup drill. It also tests the Go code and runs
-the pre-commit checks (secrets, YAML, shell scripts, workflows) and scans the
-whole history for secrets. Run the same checks on your own machine:
+the accident drill and the bad-backup drill, then checks Grafana can read the
+results. It also tests the Go code and runs the pre-commit checks (secrets,
+YAML, shell scripts, workflows) and scans the whole history for secrets. Run the
+same checks on your own machine:
 
 ```bash
 pre-commit install          # once, so they run before every commit

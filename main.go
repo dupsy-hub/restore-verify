@@ -82,6 +82,14 @@ func main() {
 	report.Decide()
 	report.PrintText(os.Stdout)
 
+	// Saving to the results database is optional: without RESULTS_URL, or if
+	// it fails, the run still counts.
+	if url := os.Getenv("RESULTS_URL"); url != "" {
+		if err := SaveResult(ctx, url, report); err != nil {
+			fmt.Fprintln(os.Stderr, "warning: could not save the result for Grafana:", err)
+		}
+	}
+
 	page, err := report.Save(*reports)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error saving the report:", err)

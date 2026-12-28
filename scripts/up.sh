@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Starts the lab: the shop database, the order maker and the S3 storage.
-# Makes new passwords and certificates the first time and keeps them in work/
+# Makes passwords and certificates the first time and keeps them in work/
 # (never committed).
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -8,17 +8,21 @@ cd "$(dirname "$0")/.."
 mkdir -p work
 chmod 700 work
 
-if [[ ! -f work/.env ]]; then
-  echo "Making passwords in work/"
-  (
-    umask 077
-    {
-      echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)"
-      echo "S3_ACCESS_KEY=$(openssl rand -hex 10)"
-      echo "S3_SECRET_KEY=$(openssl rand -hex 24)"
-    } > work/.env
-  )
-fi
+# Any password not made yet is made now, so a lab started by an older version
+# of this script gets the new ones too.
+touch work/.env
+chmod 600 work/.env
+add_secret() {
+  if ! grep -q "^$1=" work/.env; then
+    echo "Making $1 in work/.env"
+    echo "$1=$(openssl rand -hex "$2")" >> work/.env
+  fi
+}
+add_secret POSTGRES_PASSWORD 24
+add_secret S3_ACCESS_KEY 10
+add_secret S3_SECRET_KEY 24
+add_secret RESULTS_PASSWORD 24
+add_secret GRAFANA_PASSWORD 16
 # shellcheck source=/dev/null
 source work/.env
 
@@ -63,8 +67,8 @@ chmod 644 work/s3.json
 compose() { docker compose --env-file work/.env "$@"; }
 
 compose build --quiet postgres
-compose up -d --wait postgres seaweedfs
-compose up -d orders adminer
+compose up -d --wait postgres seaweedfs results
+compose up -d orders adminer grafana
 
 weed_shell() { compose exec -T seaweedfs sh -c "echo '$1' | weed shell"; }
 if ! weed_shell s3.bucket.list | grep -qw backups; then
@@ -88,6 +92,8 @@ echo "In your browser:"
 echo "  Database  http://localhost:8080/?pgsql=postgres&username=postgres&db=shop"
 echo "            (password: POSTGRES_PASSWORD in work/.env)"
 echo "  Backups   http://localhost:8888/buckets/backups/"
+echo "  Results   http://localhost:3000  (Grafana; to change it, log in as admin,"
+echo "            password GRAFANA_PASSWORD in work/.env)"
 echo
 compose exec -T postgres psql -U postgres -d shop -c \
   "SELECT count(*) AS orders, max(created_at) AS newest_order FROM orders;"

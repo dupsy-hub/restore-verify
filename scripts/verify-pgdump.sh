@@ -7,5 +7,6 @@ cd "$(dirname "$0")/.."
 # shellcheck source=/dev/null
 source work/.env
 export S3_ACCESS_KEY S3_SECRET_KEY
+export RESULTS_URL="postgres://postgres:$RESULTS_PASSWORD@127.0.0.1:15433/results" # for Grafana
 
 go run . pgdump "$@"
