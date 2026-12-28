@@ -1,0 +1,63 @@
+# The lab: a "production" database that keeps changing, and S3 storage for its
+# backups. Start it with scripts/up.sh, remove it with scripts/down.sh.
+name: restore-verify
+
+services:
+  # The live database we protect.
+  postgres:
+    image: postgres:18.7-trixie
+    environment:
+      POSTGRES_DB: shop
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run scripts/up.sh}
+    ports:
+      - 127.0.0.1:15432:5432 # this machine only
+    volumes:
+      - ./lab/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: [CMD, pg_isready, -U, postgres, -d, shop]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  # Adds an order every 2 seconds, like a shop that is open.
+  orders:
+    image: postgres:18.7-trixie
+    environment:
+      PGHOST: postgres
+      PGDATABASE: shop
+      PGUSER: postgres
+      PGPASSWORD: ${POSTGRES_PASSWORD:?run scripts/up.sh}
+    volumes:
+      - ./lab/make-orders.sh:/make-orders.sh:ro
+    entrypoint: [bash, /make-orders.sh]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # S3-compatible storage for the backups.
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.59
+    command:
+      - server
+      - -dir=/data
+      - -s3
+      - -s3.config=/etc/seaweedfs/s3.json
+      - -s3.port.iceberg=0
+      - -s3.port.lance=0
+      - -master.volumeSizeLimitMB=256
+      - -volume.max=0
+    ports:
+      - 127.0.0.1:8333:8333 # S3, this machine only
+    volumes:
+      - ./work/s3.json:/etc/seaweedfs/s3.json:ro
+      - seaweedfs-data:/data
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:8333/healthz]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  postgres-data:
+  seaweedfs-data:

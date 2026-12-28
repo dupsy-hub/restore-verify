@@ -36,3 +36,29 @@ jobs:
         uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
           GITHUB_TOKEN: ${{ github.token }}
+
+  lab:
+    name: lab
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Start the lab
+        run: scripts/up.sh
+
+      - name: Check that orders keep coming
+        run: |
+          count() {
+            docker compose --env-file work/.env exec -T postgres \
+              psql -U postgres -d shop -tAc "SELECT count(*) FROM orders"
+          }
+          before=$(count)
+          sleep 6
+          after=$(count)
+          echo "Orders: $before, then $after"
+          test "$after" -gt "$before"
+
+      - name: Remove the lab
+        if: always()
+        run: scripts/down.sh
