@@ -1,0 +1,29 @@
+# What good data looks like after a restore. Each check runs one SQL query that
+# returns one number, which must be at least min and/or at most max.
+database: shop
+
+checks:
+  - name: there are at least 1000 orders
+    sql: SELECT count(*) FROM orders
+    min: 1000
+
+  - name: there are 100 customers
+    sql: SELECT count(*) FROM customers
+    min: 100
+    max: 100
+
+  - name: every order belongs to a customer
+    sql: >-
+      SELECT count(*) FROM orders o
+      LEFT JOIN customers c ON c.id = o.customer_id
+      WHERE c.id IS NULL
+    max: 0
+
+  - name: no order has a zero or negative amount
+    sql: SELECT count(*) FROM orders WHERE amount_cents <= 0
+    max: 0
+
+# The newest order shows how much would be lost if this backup had to be used.
+freshness:
+  sql: SELECT max(created_at) FROM orders
+  max_age: 1h
