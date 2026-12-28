@@ -8,6 +8,17 @@ works with two kinds of backup: pg_dump and pgBackRest.
 
 > Status: just started. Nothing works yet.
 
+## Checks
+
+Every pull request runs the pre-commit checks (secrets, YAML, shell scripts,
+workflows) and scans the whole history for secrets. Run the same checks on your
+own machine:
+
+```bash
+pre-commit install          # once, so they run before every commit
+pre-commit run --all-files  # any time
+```
+
 ## Licence
 
 [MIT](LICENSE)
