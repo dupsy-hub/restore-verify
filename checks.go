@@ -10,6 +10,9 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// noValue is the reason given when a check's query finds nothing at all.
+const noValue = "no data: the query found nothing"
+
 // CheckResult is the outcome of one check.
 type CheckResult struct {
 	Name  string  `json:"name"`
@@ -34,10 +37,15 @@ func RunChecks(ctx context.Context, url string, c Config, target string) ([]Chec
 	for _, ch := range c.Checks {
 		r := CheckResult{Name: ch.Name, Want: describe(ch.Min, ch.Max)}
 		// Each query must return one number; ::float8 makes counts and sums alike.
-		err := conn.QueryRow(ctx, "SELECT ("+ch.SQL+")::float8").Scan(&r.Value)
-		if err != nil {
+		var v *float64 // nil when the query finds nothing (NULL)
+		err := conn.QueryRow(ctx, "SELECT ("+ch.SQL+")::float8").Scan(&v)
+		switch {
+		case err != nil:
 			r.Error = err.Error()
-		} else {
+		case v == nil:
+			r.Error = noValue
+		default:
+			r.Value = *v
 			r.Pass = within(r.Value, ch.Min, ch.Max)
 		}
 		results = append(results, r)
@@ -50,13 +58,17 @@ func RunChecks(ctx context.Context, url string, c Config, target string) ([]Chec
 		Want: "at most " + shortDuration(c.Freshness.MaxAge),
 		Unit: "s",
 	}
-	var seconds float64
+	var seconds *float64
 	err = conn.QueryRow(ctx, "SELECT extract(epoch FROM now() - ("+c.Freshness.SQL+"))::float8").Scan(&seconds)
-	age := time.Duration(seconds * float64(time.Second))
-	if err != nil {
+	var age time.Duration
+	switch {
+	case err != nil:
 		fresh.Error = err.Error()
-	} else {
-		fresh.Value = math.Round(seconds)
+	case seconds == nil:
+		fresh.Error = noValue
+	default:
+		age = time.Duration(*seconds * float64(time.Second))
+		fresh.Value = math.Round(*seconds)
 		fresh.Pass = age <= c.Freshness.MaxAge
 	}
 	results = append(results, fresh)
@@ -65,12 +77,16 @@ func RunChecks(ctx context.Context, url string, c Config, target string) ([]Chec
 		// Seconds from the target to the newest data: 0 or less means the
 		// restore stopped in time.
 		after := CheckResult{Name: "no data after the target", Want: "at most 0s", Unit: "s"}
+		var v *float64
 		err := conn.QueryRow(ctx,
-			"SELECT extract(epoch FROM ("+c.Freshness.SQL+") - $1::timestamptz)::float8", target).Scan(&after.Value)
-		if err != nil {
+			"SELECT extract(epoch FROM ("+c.Freshness.SQL+") - $1::timestamptz)::float8", target).Scan(&v)
+		switch {
+		case err != nil:
 			after.Error = err.Error()
-		} else {
-			after.Value = math.Round(after.Value)
+		case v == nil:
+			after.Error = noValue
+		default:
+			after.Value = math.Round(*v)
 			after.Pass = after.Value <= 0
 		}
 		results = append(results, after)

@@ -33,6 +33,7 @@ func main() {
 	configPath := flags.String("checks", "checks.yaml", "the checks file")
 	reports := flags.String("reports", "work/reports", "where to save the reports")
 	workDir := flags.String("work", "work", "where to download pg_dump files")
+	prefix := flags.String("prefix", "pgdump/", "pg_dump only: the folder in the bucket to take the newest file from")
 	pgdumpImage := flags.String("pgdump-image", "postgres:18.7-trixie", "PostgreSQL image for pg_dump restores")
 	pgbr := PgBackRestOptions{}
 	flags.StringVar(&pgbr.Image, "pgbackrest-image", "restore-verify-postgres:18.7", "PostgreSQL and pgBackRest image for pgBackRest restores")
@@ -74,7 +75,7 @@ func main() {
 			os.Getenv("S3_ACCESS_KEY"),
 			os.Getenv("S3_SECRET_KEY"),
 		)
-		report = verifyPgDump(ctx, storage, config, *pgdumpImage, pgbr.Network, *workDir)
+		report = verifyPgDump(ctx, storage, config, *prefix, *pgdumpImage, pgbr.Network, *workDir)
 	} else {
 		report = verifyPgBackRest(ctx, config, pgbr)
 	}
@@ -94,7 +95,7 @@ func main() {
 
 // verifyPgDump restores the newest pg_dump backup and checks it. Any error is
 // written into the report, which then fails.
-func verifyPgDump(ctx context.Context, storage *Storage, config Config, image, network, workDir string) Report {
+func verifyPgDump(ctx context.Context, storage *Storage, config Config, prefix, image, network, workDir string) Report {
 	r := Report{Kind: "pgdump", StartedAt: time.Now()}
 	fail := func(err error) Report {
 		r.Error = err.Error()
@@ -102,13 +103,13 @@ func verifyPgDump(ctx context.Context, storage *Storage, config Config, image, n
 	}
 
 	step("Finding the newest backup")
-	backups, err := storage.List(ctx, "pgdump/")
+	backups, err := storage.List(ctx, prefix)
 	if err != nil {
 		return fail(err)
 	}
 	r.Backup, err = Newest(backups, ".dump")
 	if err != nil {
-		return fail(fmt.Errorf("%w under pgdump/", err))
+		return fail(fmt.Errorf("%w under %s", err, prefix))
 	}
 	if r.Backup.Size == 0 {
 		return fail(errors.New("the backup is empty (0 bytes)"))

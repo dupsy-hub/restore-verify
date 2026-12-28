@@ -6,8 +6,9 @@ It restores the latest backup into a throwaway database, checks the data, and
 reports pass or fail, how long the restore took and how old the data was. It
 works with two kinds of backup: pg_dump and pgBackRest.
 
-> Status: both kinds of backup are restored and checked, and a restore to the
-> moment before an accident is proven. Catching bad backups comes next.
+> Status: both kinds of backup are restored and checked, a restore to the moment
+> before an accident is proven, and bad backups are caught. A Grafana dashboard
+> comes next.
 
 ## The lab
 
@@ -158,13 +159,35 @@ Adminer, and it leaves the restored copy running (`-keep`) with an Adminer link
 to it. The live database stays damaged: the copy is where the lost orders can
 be taken from.
 
+## Bad backups: proving it says FAIL
+
+A checker that always says PASS proves nothing, so this drill breaks backups on
+purpose and expects a FAIL, with the right reason, for each one:
+
+```bash
+scripts/bad-backup-drill.sh
+```
+
+| Bad backup | How the drill makes it | The FAIL it expects |
+| --- | --- | --- |
+| Empty | a 0-byte file | the backup is empty |
+| Corrupted | half of a real dump | `pg_restore` cannot read it |
+| No data | `pg_dump --schema-only`: tables, no rows | at least 1000 orders: got 0 |
+| Too old | checked 35 s after the dump, against a 30 s rule | newest data is not recent enough |
+| Missing WAL | one WAL file the newest pgBackRest backup needs is deleted | PostgreSQL cannot start from it |
+
+The bad pg_dump files go under `drills/` in the bucket, never `pgdump/`, and are
+removed at the end (`-prefix` tells the tool where to look). The missing-WAL
+case damages the newest pgBackRest backup, so the drill ends with a new full
+backup. Each case leaves a red FAIL report in `work/reports/`.
+
 ## Checks
 
 Every pull request starts the lab, checks that orders keep coming, makes two
 pg_dump backups and a pgBackRest backup, restores and checks both, and runs
-the accident drill. It also tests the Go code and runs the pre-commit checks
-(secrets, YAML, shell scripts, workflows) and scans the whole history for
-secrets. Run the same checks on your own machine:
+the accident drill and the bad-backup drill. It also tests the Go code and runs
+the pre-commit checks (secrets, YAML, shell scripts, workflows) and scans the
+whole history for secrets. Run the same checks on your own machine:
 
 ```bash
 pre-commit install          # once, so they run before every commit
