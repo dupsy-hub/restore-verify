@@ -5,6 +5,7 @@
 #   3. the accident: every order is deleted
 #   4. restore a copy of the database to the moment before the accident
 #   5. prove every order came back, and nothing from after that moment
+#   6. put the lost orders back into the live database
 # Needs the lab to be running (scripts/up.sh). Run it in a terminal and it
 # stops at each step, so you can look in Adminer; it keeps the restored copy.
 set -euo pipefail
@@ -74,9 +75,29 @@ freshness:
   sql: SELECT max(created_at) FROM orders
   max_age: 1h
 YAML
-keep=()
-$interactive && keep=(-keep)
-go run . pgbackrest -checks work/pitr-checks.yaml -target "$target" "${keep[@]}"
+# -keep: the copy stays up, so the lost orders can be taken from it.
+go run . pgbackrest -checks work/pitr-checks.yaml -target "$target" -keep | tee work/pitr.log
+copy=$(grep -o 'restore-verify-scratch-[0-9]*' work/pitr.log | head -1)
 
 echo
 echo "5. Before the accident: $before orders. In the live database now: $(sql "SELECT count(*) FROM orders"). In the restored copy: $before."
+pause "Compare the live database and the restored copy in Adminer."
+
+echo
+echo "6. Put the lost orders back into the live database"
+# Copy every order from the restored copy into the live one. The orders made
+# since the accident have newer ids, so nothing clashes. COPY keeps each
+# order's own id, and the live id counter is left as it is.
+docker exec -u postgres "$copy" psql -d shop -c "COPY orders TO STDOUT" |
+  compose exec -T postgres psql -q -U postgres -d shop -v ON_ERROR_STOP=1 -c "COPY orders FROM STDIN"
+back=$(sql "SELECT count(*) FROM orders WHERE created_at <= '$target'")
+echo "    Orders from before the accident in the live database: $back of $before"
+echo "    Orders in the live database now: $(sql "SELECT count(*) FROM orders") (the old ones, and the new ones since)"
+[[ $back -eq $before ]]
+
+if $interactive; then
+  echo
+  echo "The restored copy is still running, to look at. Remove it with scripts/remove-scratch.sh"
+else
+  docker rm -f -v "$copy" >/dev/null
+fi

@@ -138,6 +138,8 @@ scripts/remove-scratch.sh # remove the restored copy it leaves running
    noted time, and no further (`-target`, pgBackRest `--type=time`).
 5. The checks prove that every order from before the accident is back, and
    that nothing newer than the target came back.
+6. The lost orders are copied from the restored copy back into the live
+   database, next to the orders made since the accident.
 
 A real run:
 
@@ -159,8 +161,8 @@ RESULT: PASS
 
 In a terminal it stops at each step, so you can watch the orders disappear in
 Adminer, and it leaves the restored copy running (`-keep`) with an Adminer link
-to it. The live database stays damaged: the copy is where the lost orders can
-be taken from.
+to it. The live database is never restored over: only the lost orders go back
+into it, so nothing made after the accident is lost either.
 
 ## Bad backups: proving it says FAIL
 
