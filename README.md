@@ -6,8 +6,8 @@ It restores the latest backup into a throwaway database, checks the data, and
 reports pass or fail, how long the restore took and how old the data was. It
 works with two kinds of backup: pg_dump and pgBackRest.
 
-> Status: early. pg_dump backups are restored and checked. pgBackRest backups
-> and WAL archiving work; restoring them comes next.
+> Status: both kinds of backup are restored and checked. Restoring to a chosen
+> moment comes next.
 
 ## The lab
 
@@ -75,18 +75,28 @@ SeaweedFS (port 8443), and pgBackRest checks it against that CA. It then runs
 ## Restore and check
 
 ```bash
-scripts/verify-pgdump.sh  # restore the newest pg_dump backup and check it
+scripts/verify-pgdump.sh      # restore the newest pg_dump backup and check it
+scripts/verify-pgbackrest.sh  # restore the newest pgBackRest backup, replay the WAL, check it
 ```
 
-The tool (Go, in this folder):
+The tool (Go, in this folder) restores into a throwaway PostgreSQL in Docker,
+open to this machine only, and never touches the live database:
 
-1. finds the newest backup under `pgdump/` in the bucket and downloads it
-2. starts a throwaway PostgreSQL in Docker, open to this machine only
-3. restores the backup into it with `pg_restore --exit-on-error`
-4. runs the checks in [`checks.yaml`](checks.yaml): each is one SQL query that
+| | pg_dump | pgBackRest |
+| --- | --- | --- |
+| Finds the newest backup | in the bucket, by name | with `pgbackrest info` |
+| Restores it | downloads it, then `pg_restore --exit-on-error` | `pgbackrest restore`, then PostgreSQL replays the archived WAL |
+| Data it brings back | up to the moment of the dump | up to the newest archived WAL, usually under a minute old |
+
+Then, for both, it:
+
+1. runs the checks in [`checks.yaml`](checks.yaml): each is one SQL query that
    returns a number, which must be within a minimum and/or maximum
-5. measures the restore time and the age of the newest data
-6. removes the throwaway database, even after an error or Ctrl+C
+2. measures the restore time and the age of the newest data
+3. removes the throwaway database, even after an error or Ctrl+C
+
+The restored pgBackRest copy runs with `archive_mode=off`, so it can never send
+WAL of its own into the live database's archive.
 
 It prints the result and saves it as JSON and as an HTML page in
 `work/reports/`. It exits with 0 on PASS and 1 on FAIL.
@@ -113,10 +123,10 @@ RESULT: PASS
 ## Checks
 
 Every pull request starts the lab, checks that orders keep coming, makes two
-pg_dump backups, restores the newest and checks it, and makes a pgBackRest
-backup. It also tests the Go code and runs the pre-commit checks (secrets,
-YAML, shell scripts, workflows) and scans the whole history for secrets. Run the
-same checks on your own machine:
+pg_dump backups and a pgBackRest backup, and restores and checks both. It also
+tests the Go code and runs the pre-commit checks (secrets, YAML, shell scripts,
+workflows) and scans the whole history for secrets. Run the same checks on your
+own machine:
 
 ```bash
 pre-commit install          # once, so they run before every commit

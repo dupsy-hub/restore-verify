@@ -6,7 +6,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
-	"net"
 	"os"
 	"os/exec"
 	"strings"
@@ -33,13 +32,8 @@ func StartScratch(ctx context.Context, image string) (*Scratch, error) {
 		"-p", "127.0.0.1:0:5432", image); err != nil {
 		return nil, err
 	}
-	out, err := docker(ctx, nil, "port", s.Name, "5432/tcp")
-	if err != nil {
+	if err := s.readPort(ctx); err != nil {
 		return s, err
-	}
-	_, s.port, err = net.SplitHostPort(strings.TrimSpace(strings.Split(out, "\n")[0]))
-	if err != nil {
-		return s, fmt.Errorf("reading the scratch port %q: %w", out, err)
 	}
 
 	// While the image sets itself up it runs a temporary server without TCP,
