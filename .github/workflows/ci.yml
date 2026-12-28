@@ -96,6 +96,9 @@ jobs:
       - name: Stage an accident and restore to the moment before it
         run: scripts/pitr-drill.sh
 
+      - name: Break backups on purpose; each must FAIL
+        run: scripts/bad-backup-drill.sh
+
       - name: Keep the report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
