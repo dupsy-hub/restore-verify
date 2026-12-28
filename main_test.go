@@ -152,7 +152,7 @@ func TestNewestFromInfo(t *testing.T) {
 	  {"label": "20261228-150000F", "error": false, "info": {"repository": {"size": 4000000}}, "timestamp": {"stop": 1798470000}},
 	  {"label": "20261228-160000F", "error": true,  "info": {"repository": {"size": 1}},       "timestamp": {"stop": 1798480000}}
 	]}]`
-	b, err := newestFromInfo([]byte(info))
+	b, err := newestFromInfo([]byte(info), time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +160,43 @@ func TestNewestFromInfo(t *testing.T) {
 		t.Errorf("got %+v, want the newest backup without errors", b)
 	}
 
-	if _, err := newestFromInfo([]byte(`[{"name": "shop", "backup": []}]`)); err == nil {
+	if _, err := newestFromInfo([]byte(`[{"name": "shop", "backup": []}]`), time.Time{}); err == nil {
 		t.Error("want an error when there are no backups")
+	}
+}
+
+func TestNewestFromInfoBeforeTarget(t *testing.T) {
+	info := `[{"name": "shop", "backup": [
+	  {"label": "A", "info": {"repository": {"size": 1}}, "timestamp": {"stop": 1000}},
+	  {"label": "B", "info": {"repository": {"size": 1}}, "timestamp": {"stop": 2000}}
+	]}]`
+	b, err := newestFromInfo([]byte(info), time.Unix(1500, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.Key != "pgbackrest/shop/A" {
+		t.Errorf("got %s, want A: B finished after the target", b.Key)
+	}
+	if _, err := newestFromInfo([]byte(info), time.Unix(500, 0)); err == nil {
+		t.Error("want an error: no backup finished before the target")
+	}
+}
+
+func TestParseTarget(t *testing.T) {
+	want := time.Date(2026, 12, 28, 15, 1, 0, 123456000, time.UTC)
+	for _, s := range []string{
+		"2026-12-28 15:01:00.123456+00",
+		"2026-12-28 16:01:00.123456+01:00",
+		"2026-12-28T15:01:00.123456Z",
+	} {
+		got, err := parseTarget(s)
+		if err != nil {
+			t.Errorf("%s: %v", s, err)
+		} else if !got.Equal(want) {
+			t.Errorf("%s: got %v", s, got)
+		}
+	}
+	if _, err := parseTarget("yesterday"); err == nil {
+		t.Error("want an error for a time without a date and zone")
 	}
 }

@@ -21,8 +21,9 @@ type CheckResult struct {
 }
 
 // RunChecks runs every check and the freshness check on the restored data.
-// It returns the results and the age of the newest data.
-func RunChecks(ctx context.Context, url string, c Config) ([]CheckResult, time.Duration, error) {
+// With a target time it also checks that nothing newer than the target came
+// back. It returns the results and the age of the newest data.
+func RunChecks(ctx context.Context, url string, c Config, target string) ([]CheckResult, time.Duration, error) {
 	conn, err := pgx.Connect(ctx, url)
 	if err != nil {
 		return nil, 0, fmt.Errorf("connecting to the restored database: %w", err)
@@ -59,6 +60,21 @@ func RunChecks(ctx context.Context, url string, c Config) ([]CheckResult, time.D
 		fresh.Pass = age <= c.Freshness.MaxAge
 	}
 	results = append(results, fresh)
+
+	if target != "" {
+		// Seconds from the target to the newest data: 0 or less means the
+		// restore stopped in time.
+		after := CheckResult{Name: "no data after the target", Want: "at most 0s", Unit: "s"}
+		err := conn.QueryRow(ctx,
+			"SELECT extract(epoch FROM ("+c.Freshness.SQL+") - $1::timestamptz)::float8", target).Scan(&after.Value)
+		if err != nil {
+			after.Error = err.Error()
+		} else {
+			after.Value = math.Round(after.Value)
+			after.Pass = after.Value <= 0
+		}
+		results = append(results, after)
+	}
 	return results, age, nil
 }
 

@@ -19,6 +19,9 @@ type PgBackRestOptions struct {
 	Network string // the Docker network the S3 storage is on
 	CAFile  string // the CA that signed the storage's certificate
 	Stanza  string
+	Target  string // restore up to this moment; empty means up to the newest WAL
+
+	TargetTime time.Time // Target, read
 }
 
 // StartPgBackRestScratch starts a container with pgBackRest but no database
@@ -45,26 +48,33 @@ func StartPgBackRestScratch(ctx context.Context, o PgBackRestOptions) (*Scratch,
 	return s, s.readPort(ctx)
 }
 
-// NewestPgBackRest asks pgBackRest for its newest good backup.
-func (s *Scratch) NewestPgBackRest(ctx context.Context, stanza string) (Backup, error) {
+// NewestPgBackRest asks pgBackRest for its newest good backup. With a target
+// time, only backups that finished before it count: a restore to that moment
+// must start from an older copy and replay the WAL forward.
+func (s *Scratch) NewestPgBackRest(ctx context.Context, stanza string, before time.Time) (Backup, error) {
 	out, err := s.pgbackrest(ctx, stanza, "info", "--output=json")
 	if err != nil {
 		return Backup{}, err
 	}
-	return newestFromInfo([]byte(out))
+	return newestFromInfo([]byte(out), before)
 }
 
-// RestorePgBackRest restores the newest backup, then starts PostgreSQL, which
-// replays the archived WAL up to the newest change it can find. pg_ctl -w
-// waits until that is done and the database takes connections.
-func (s *Scratch) RestorePgBackRest(ctx context.Context, stanza string) error {
+// RestorePgBackRest restores one backup set, then starts PostgreSQL, which
+// replays the archived WAL: up to the newest change it can find, or, with a
+// target, up to that moment and no further.
+func (s *Scratch) RestorePgBackRest(ctx context.Context, stanza, set, target string) error {
 	if _, err := docker(ctx, nil, "exec", "-u", "postgres", s.Name,
 		"install", "-d", "-m", "700", pgData); err != nil {
 		return err
 	}
 	// archive-mode=off: the restored copy must never send WAL of its own into
 	// the live database's archive.
-	if _, err := s.pgbackrest(ctx, stanza, "restore", "--archive-mode=off"); err != nil {
+	args := []string{"restore", "--archive-mode=off", "--set=" + set}
+	if target != "" {
+		// Stop the replay at the target, then become a normal database.
+		args = append(args, "--type=time", "--target="+target, "--target-action=promote")
+	}
+	if _, err := s.pgbackrest(ctx, stanza, args...); err != nil {
 		return err
 	}
 	if _, err := docker(ctx, nil, "exec", "-u", "postgres", s.Name,
@@ -105,8 +115,8 @@ func (s *Scratch) pgbackrest(ctx context.Context, stanza string, args ...string)
 }
 
 // newestFromInfo reads pgbackrest info --output=json and returns the newest
-// backup without errors.
-func newestFromInfo(data []byte) (Backup, error) {
+// backup without errors, finished before "before" unless that is zero.
+func newestFromInfo(data []byte, before time.Time) (Backup, error) {
 	var stanzas []struct {
 		Name   string `json:"name"`
 		Backup []struct {
@@ -132,6 +142,9 @@ func newestFromInfo(data []byte) (Backup, error) {
 				continue
 			}
 			when := time.Unix(b.Timestamp.Stop, 0).UTC()
+			if !before.IsZero() && !when.Before(before) {
+				continue
+			}
 			if when.After(newest.Modified) {
 				newest = Backup{
 					Key:      "pgbackrest/" + st.Name + "/" + b.Label,
@@ -140,6 +153,9 @@ func newestFromInfo(data []byte) (Backup, error) {
 				}
 			}
 		}
+	}
+	if newest.Key == "" && !before.IsZero() {
+		return newest, fmt.Errorf("pgBackRest has no good backup from before %s", before.Format(time.RFC3339))
 	}
 	if newest.Key == "" {
 		return newest, errors.New("pgBackRest has no good backup")
