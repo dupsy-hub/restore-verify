@@ -6,8 +6,8 @@ It restores the latest backup into a throwaway database, checks the data, and
 reports pass or fail, how long the restore took and how old the data was. It
 works with two kinds of backup: pg_dump and pgBackRest.
 
-> Status: both kinds of backup are restored and checked. Restoring to a chosen
-> moment comes next.
+> Status: both kinds of backup are restored and checked, and a restore to the
+> moment before an accident is proven. Catching bad backups comes next.
 
 ## The lab
 
@@ -106,11 +106,11 @@ Backup     pgdump/shop-20261228T135126Z.dump (33 KB)
 Restore    3.6 s
 Data age   8s
 
-PASS  there are at least 1000 orders         2349 (want at least 1000)
-PASS  there are 100 customers                100 (want exactly 100)
-PASS  every order belongs to a customer      0 (want at most 0)
-PASS  no order has a zero or negative amount 0 (want at most 0)
-PASS  newest data is recent enough           8s (want at most 1h)
+PASS  there are at least 1000 orders          2349 (want at least 1000)
+PASS  there are 100 customers                 100 (want exactly 100)
+PASS  every order belongs to a customer       0 (want at most 0)
+PASS  no order has a zero or negative amount  0 (want at most 0)
+PASS  newest data is recent enough            8s (want at most 1h)
 
 RESULT: PASS
 ```
@@ -120,13 +120,51 @@ RESULT: PASS
 - **Data age** is how old the newest order is: roughly how much data would be
   lost by using this backup (RPO). Too old is a FAIL.
 
+## Point-in-time recovery: the accident drill
+
+```bash
+scripts/pitr-drill.sh     # stage an accident, then restore to the moment before it
+scripts/remove-scratch.sh # remove the restored copy it leaves running
+```
+
+1. A full pgBackRest backup, like last night's. Orders keep coming after it.
+2. The script notes the time and the number of orders.
+3. The accident: `DELETE FROM orders`.
+4. The tool restores a copy from the full backup and replays the WAL up to the
+   noted time, and no further (`-target`, pgBackRest `--type=time`).
+5. The checks prove that every order from before the accident is back, and
+   that nothing newer than the target came back.
+
+A real run:
+
+```text
+Backup     pgbackrest/shop/20261228-150046F (3.7 MB)
+Target     2026-12-28 15:01:18.758704+00
+Restore    12.0 s
+
+PASS  every order from before the accident is back  2490 (want exactly 2490)
+PASS  there are 100 customers                       100 (want exactly 100)
+PASS  every order belongs to a customer             0 (want at most 0)
+PASS  newest data is recent enough                  279s (want at most 1h)
+PASS  no data after the target                      -2s (want at most 0s)
+
+RESULT: PASS
+
+5. Before the accident: 2490 orders. In the live database now: 54. In the restored copy: 2490.
+```
+
+In a terminal it stops at each step, so you can watch the orders disappear in
+Adminer, and it leaves the restored copy running (`-keep`) with an Adminer link
+to it. The live database stays damaged: the copy is where the lost orders can
+be taken from.
+
 ## Checks
 
 Every pull request starts the lab, checks that orders keep coming, makes two
-pg_dump backups and a pgBackRest backup, and restores and checks both. It also
-tests the Go code and runs the pre-commit checks (secrets, YAML, shell scripts,
-workflows) and scans the whole history for secrets. Run the same checks on your
-own machine:
+pg_dump backups and a pgBackRest backup, restores and checks both, and runs
+the accident drill. It also tests the Go code and runs the pre-commit checks
+(secrets, YAML, shell scripts, workflows) and scans the whole history for
+secrets. Run the same checks on your own machine:
 
 ```bash
 pre-commit install          # once, so they run before every commit

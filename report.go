@@ -15,6 +15,7 @@ type Report struct {
 	Kind           string        `json:"kind"`
 	StartedAt      time.Time     `json:"started_at"`
 	Backup         Backup        `json:"backup"`
+	Target         string        `json:"target,omitempty"`
 	RestoreSeconds float64       `json:"restore_seconds"`
 	DataAgeSeconds float64       `json:"data_age_seconds"`
 	Checks         []CheckResult `json:"checks"`
@@ -46,6 +47,9 @@ func (r Report) PrintText(w io.Writer) {
 	if r.Backup.Key != "" {
 		fmt.Fprintf(w, "Backup     %s (%s)\n", r.Backup.Key, size(r.Backup.Size))
 	}
+	if r.Target != "" {
+		fmt.Fprintf(w, "Target     %s\n", r.Target)
+	}
 	if r.RestoreSeconds > 0 {
 		fmt.Fprintf(w, "Restore    %.1f s\n", r.RestoreSeconds)
 	}
@@ -53,6 +57,11 @@ func (r Report) PrintText(w io.Writer) {
 		fmt.Fprintf(w, "Data age   %s\n", time.Duration(r.DataAgeSeconds*float64(time.Second)).Round(time.Second))
 	}
 	fmt.Fprintln(w)
+	// The name column fits the longest check name.
+	width := 0
+	for _, c := range r.Checks {
+		width = max(width, len(c.Name))
+	}
 	for _, c := range r.Checks {
 		mark := "PASS"
 		if !c.Pass {
@@ -62,7 +71,7 @@ func (r Report) PrintText(w io.Writer) {
 		if c.Error != "" {
 			detail = c.Error
 		}
-		fmt.Fprintf(w, "%s  %-38s %s\n", mark, c.Name, detail)
+		fmt.Fprintf(w, "%s  %-*s  %s\n", mark, width, c.Name, detail)
 	}
 	if r.Error != "" {
 		fmt.Fprintf(w, "ERROR  %s\n", r.Error)
@@ -135,6 +144,7 @@ var page = template.Must(template.New("report").Funcs(template.FuncMap{
 <dl>
   <dt>Started</dt><dd>{{.StartedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</dd>
   {{if .Backup.Key}}<dt>Backup</dt><dd>{{.Backup.Key}} ({{size .Backup.Size}})</dd>{{end}}
+  {{if .Target}}<dt>Restored to</dt><dd>{{.Target}}</dd>{{end}}
   {{if .RestoreSeconds}}<dt>Restore time</dt><dd>{{printf "%.1f" .RestoreSeconds}} s</dd>{{end}}
   {{if .DataAgeSeconds}}<dt>Data age</dt><dd>{{age .DataAgeSeconds}}</dd>{{end}}
   {{if .Error}}<dt>Error</dt><dd>{{.Error}}</dd>{{end}}

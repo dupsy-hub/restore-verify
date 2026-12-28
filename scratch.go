@@ -20,14 +20,16 @@ type Scratch struct {
 	port     string
 }
 
-// StartScratch starts an empty PostgreSQL and waits until it takes connections.
-func StartScratch(ctx context.Context, image string) (*Scratch, error) {
+// StartScratch starts an empty PostgreSQL on the given Docker network and
+// waits until it takes connections.
+func StartScratch(ctx context.Context, image, network string) (*Scratch, error) {
 	s := &Scratch{
 		Name:     fmt.Sprintf("restore-verify-scratch-%d", time.Now().Unix()),
 		password: randomHex(16),
 	}
 	// Port 0 on 127.0.0.1: Docker picks a free port, open to this machine only.
 	if _, err := docker(ctx, nil, "run", "-d", "--name", s.Name,
+		"--network", network,
 		"-e", "POSTGRES_PASSWORD="+s.password,
 		"-p", "127.0.0.1:0:5432", image); err != nil {
 		return nil, err
@@ -69,6 +71,9 @@ func (s *Scratch) RestoreDump(ctx context.Context, database, path string) error 
 		"pg_restore", "-U", "postgres", "-d", database, "--exit-on-error", "--no-owner")
 	return err
 }
+
+// Password is the throwaway database's own password.
+func (s *Scratch) Password() string { return s.password }
 
 // URL is how to connect to the scratch database.
 func (s *Scratch) URL(database string) string {
