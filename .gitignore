@@ -1,0 +1,17 @@
+# Secrets: never commit these
+*.key
+*.pem
+.env
+
+# Backups, restores and reports made when the tool runs
+work/
+
+# Go build output
+/bin/
+/restore-verify
+
+# Editors and OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
