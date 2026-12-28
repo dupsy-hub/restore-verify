@@ -1,0 +1,16 @@
+# Grafana reads the results database. Made when Grafana starts.
+apiVersion: 1
+
+datasources:
+  - name: results
+    uid: results
+    type: grafana-postgresql-datasource
+    url: results:5432
+    user: postgres
+    isDefault: true
+    jsonData:
+      database: results
+      sslmode: disable
+      postgresVersion: 1500
+    secureJsonData:
+      password: $RESULTS_PASSWORD

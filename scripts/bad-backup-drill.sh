@@ -4,14 +4,16 @@
 #
 # The bad pg_dump files go under drills/ in the bucket, never pgdump/. The
 # missing-WAL case damages the newest pgBackRest backup, so the drill ends with
-# a new full backup. Needs the lab to be running (scripts/up.sh).
-# Exits 0 only if every bad backup was caught.
+# a new full backup, and proves it passes. Needs the lab to be running
+# (scripts/up.sh). Exits 0 only if every bad backup was caught and the repair
+# passes.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # shellcheck source=/dev/null
 source work/.env
 export S3_ACCESS_KEY S3_SECRET_KEY
+export RESULTS_URL="postgres://postgres:$RESULTS_PASSWORD@127.0.0.1:15433/results" # for Grafana
 
 compose() { docker compose --env-file work/.env "$@"; }
 pgbackrest() { compose exec -T -u postgres postgres pgbackrest --stanza=shop "$@"; }
@@ -119,6 +121,13 @@ echo
 echo "Repairing: a new full backup, and the drill files removed"
 pgbackrest backup --type=full --log-level-console=warn
 s3_delete_prefix drills/
+
+# A repair is only done once it is proven: the new backup must PASS.
+echo
+echo "=== repaired"
+repaired=0
+work/restore-verify pgbackrest > work/drill-repaired.log 2>&1 || repaired=$?
+grep -E '^(Backup|FAIL|PASS|ERROR|RESULT)' work/drill-repaired.log | sed 's/^/    /' || true
 rm -f work/drill-strict-checks.yaml work/restore-verify
 
 echo
@@ -126,4 +135,9 @@ echo "Results:"
 printf '  %s\n' "${results[@]}"
 echo
 echo "$caught of ${#results[@]} bad backups caught. The FAIL reports are in work/reports/."
-[[ $caught -eq ${#results[@]} ]]
+if [[ $repaired -eq 0 ]]; then
+  echo "The repaired pgBackRest backup passes."
+else
+  echo "The repaired pgBackRest backup does NOT pass (exit $repaired)."
+fi
+[[ $caught -eq ${#results[@]} && $repaired -eq 0 ]]

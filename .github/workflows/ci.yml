@@ -99,6 +99,17 @@ jobs:
       - name: Break backups on purpose; each must FAIL
         run: scripts/bad-backup-drill.sh
 
+      - name: Check the results reached the database and Grafana can read them
+        run: |
+          source work/.env
+          runs=$(docker compose --env-file work/.env exec -T results \
+            psql -U postgres -d results -tAc "SELECT count(*) FROM runs")
+          echo "Runs saved: $runs"
+          test "$runs" -ge 8
+          curl -sf http://127.0.0.1:3000/api/dashboards/uid/restore-verify | grep -q '"uid":"restore-verify"'
+          curl -sf -u "admin:$GRAFANA_PASSWORD" \
+            http://127.0.0.1:3000/api/datasources/uid/results/health | tee /dev/stderr | grep -q '"status":"OK"'
+
       - name: Keep the report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
