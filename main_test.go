@@ -1,0 +1,147 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestLoadConfig(t *testing.T) {
+	c, err := LoadConfig("checks.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Database != "shop" || len(c.Checks) == 0 {
+		t.Errorf("unexpected config: %+v", c)
+	}
+	if c.Freshness.MaxAge != time.Hour {
+		t.Errorf("max_age = %v, want 1h", c.Freshness.MaxAge)
+	}
+}
+
+func TestLoadConfigRejectsBadFiles(t *testing.T) {
+	cases := map[string]string{
+		"no database": "checks: [{name: a, sql: SELECT 1, min: 1}]\nfreshness: {sql: SELECT now(), max_age: 1h}",
+		"no checks":   "database: shop\nfreshness: {sql: SELECT now(), max_age: 1h}",
+		"no limits":   "database: shop\nchecks: [{name: a, sql: SELECT 1}]\nfreshness: {sql: SELECT now(), max_age: 1h}",
+		"no max_age":  "database: shop\nchecks: [{name: a, sql: SELECT 1, min: 1}]\nfreshness: {sql: SELECT now()}",
+	}
+	for name, body := range cases {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "checks.yaml")
+			if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := LoadConfig(path); err == nil {
+				t.Error("want an error, got none")
+			}
+		})
+	}
+}
+
+func TestNewestPicksTheLatestName(t *testing.T) {
+	backups := []Backup{
+		{Key: "pgdump/shop-20261228T130439Z.dump"},
+		{Key: "pgdump/shop-20261228T131425Z.dump"},
+		{Key: "pgdump/notes.txt"},
+		{Key: "pgdump/shop-20261227T235959Z.dump"},
+	}
+	b, err := Newest(backups, ".dump")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.Key != "pgdump/shop-20261228T131425Z.dump" {
+		t.Errorf("got %s", b.Key)
+	}
+	if _, err := Newest(nil, ".dump"); err == nil {
+		t.Error("want an error when there are no backups")
+	}
+}
+
+func TestWithin(t *testing.T) {
+	one, ten := 1.0, 10.0
+	cases := []struct {
+		v        float64
+		min, max *float64
+		want     bool
+	}{
+		{5, &one, &ten, true},
+		{0, &one, &ten, false},
+		{11, &one, &ten, false},
+		{1, &one, nil, true},
+		{10, nil, &ten, true},
+	}
+	for _, c := range cases {
+		if got := within(c.v, c.min, c.max); got != c.want {
+			t.Errorf("within(%v) = %v, want %v", c.v, got, c.want)
+		}
+	}
+}
+
+func TestDecide(t *testing.T) {
+	pass := Report{Checks: []CheckResult{{Pass: true}, {Pass: true}}}
+	pass.Decide()
+	if !pass.Pass {
+		t.Error("all checks passed, want PASS")
+	}
+
+	oneFails := Report{Checks: []CheckResult{{Pass: true}, {Pass: false}}}
+	oneFails.Decide()
+	if oneFails.Pass {
+		t.Error("a check failed, want FAIL")
+	}
+
+	broken := Report{Error: "restore failed"}
+	broken.Decide()
+	if broken.Pass {
+		t.Error("the run had an error, want FAIL")
+	}
+}
+
+func TestSaveWritesJSONAndHTML(t *testing.T) {
+	r := Report{Kind: "pgdump", StartedAt: time.Now(), Checks: []CheckResult{{Name: "x", Pass: true}}}
+	r.Decide()
+	dir := t.TempDir()
+	page, err := r.Save(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	html, err := os.ReadFile(page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(html), "PASS") {
+		t.Error("the HTML page does not show PASS")
+	}
+	if _, err := os.Stat(strings.TrimSuffix(page, ".html") + ".json"); err != nil {
+		t.Error("no JSON report:", err)
+	}
+}
+
+func TestShortDuration(t *testing.T) {
+	cases := map[time.Duration]string{
+		time.Hour:        "1h",
+		90 * time.Minute: "1h30m",
+		10 * time.Minute: "10m",
+		45 * time.Second: "45s",
+		10 * time.Second: "10s",
+		0:                "0s",
+	}
+	for d, want := range cases {
+		if got := shortDuration(d); got != want {
+			t.Errorf("shortDuration(%v) = %q, want %q", d, got, want)
+		}
+	}
+}
+
+func TestDescribe(t *testing.T) {
+	hundred, zero := 100.0, 0.0
+	if got := describe(&hundred, &hundred); got != "exactly 100" {
+		t.Errorf("got %q", got)
+	}
+	if got := describe(nil, &zero); got != "at most 0" {
+		t.Errorf("got %q", got)
+	}
+}

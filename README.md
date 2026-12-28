@@ -6,7 +6,7 @@ It restores the latest backup into a throwaway database, checks the data, and
 reports pass or fail, how long the restore took and how old the data was. It
 works with two kinds of backup: pg_dump and pgBackRest.
 
-> Status: early. The lab runs and pg_dump backups work; the tool comes next.
+> Status: early. pg_dump backups are restored and checked; pgBackRest comes next.
 
 ## The lab
 
@@ -48,16 +48,55 @@ The dump uses PostgreSQL's compressed format (`pg_dump -Fc`) and is named by
 time, for example `pgdump/shop-20261228T130439Z.dump`. The script checks that
 `pg_restore` can read it before uploading it.
 
+## Restore and check
+
+```bash
+scripts/verify-pgdump.sh  # restore the newest pg_dump backup and check it
+```
+
+The tool (Go, in this folder):
+
+1. finds the newest backup under `pgdump/` in the bucket and downloads it
+2. starts a throwaway PostgreSQL in Docker, open to this machine only
+3. restores the backup into it with `pg_restore --exit-on-error`
+4. runs the checks in [`checks.yaml`](checks.yaml): each is one SQL query that
+   returns a number, which must be within a minimum and/or maximum
+5. measures the restore time and the age of the newest data
+6. removes the throwaway database, even after an error or Ctrl+C
+
+It prints the result and saves it as JSON and as an HTML page in
+`work/reports/`. It exits with 0 on PASS and 1 on FAIL.
+
+```text
+Backup     pgdump/shop-20261228T135126Z.dump (33 KB)
+Restore    3.6 s
+Data age   8s
+
+PASS  there are at least 1000 orders         2349 (want at least 1000)
+PASS  there are 100 customers                100 (want exactly 100)
+PASS  every order belongs to a customer      0 (want at most 0)
+PASS  no order has a zero or negative amount 0 (want at most 0)
+PASS  newest data is recent enough           8s (want at most 1h)
+
+RESULT: PASS
+```
+
+- **Restore time** counts from the download to a restored database: roughly how
+  long a recovery from this backup takes (RTO).
+- **Data age** is how old the newest order is: roughly how much data would be
+  lost by using this backup (RPO). Too old is a FAIL.
+
 ## Checks
 
-Every pull request starts the lab, checks that orders keep coming and makes two
-pg_dump backups. It also runs the pre-commit checks (secrets, YAML, shell
-scripts, workflows) and scans the whole history for secrets. Run the same checks
-on your own machine:
+Every pull request starts the lab, checks that orders keep coming, makes two
+pg_dump backups, restores the newest and checks it. It also tests the Go code
+and runs the pre-commit checks (secrets, YAML, shell scripts, workflows) and
+scans the whole history for secrets. Run the same checks on your own machine:
 
 ```bash
 pre-commit install          # once, so they run before every commit
 pre-commit run --all-files  # any time
+go vet ./... && go test ./...
 ```
 
 ## Licence
