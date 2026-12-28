@@ -6,7 +6,8 @@ It restores the latest backup into a throwaway database, checks the data, and
 reports pass or fail, how long the restore took and how old the data was. It
 works with two kinds of backup: pg_dump and pgBackRest.
 
-> Status: early. pg_dump backups are restored and checked; pgBackRest comes next.
+> Status: early. pg_dump backups are restored and checked. pgBackRest backups
+> and WAL archiving work; restoring them comes next.
 
 ## The lab
 
@@ -28,7 +29,7 @@ only:
 | What | Where |
 | --- | --- |
 | Postgres | `127.0.0.1:15432` |
-| S3 | `http://127.0.0.1:8333` |
+| S3 | `http://127.0.0.1:8333`, and HTTPS on `8443` |
 | Database in the browser | <http://localhost:8080/?pgsql=postgres&username=postgres&db=shop> |
 | Backups in the browser | <http://localhost:8888/buckets/backups/> |
 
@@ -40,6 +41,8 @@ be open beyond this machine.
 
 ## Backups
 
+### pg_dump
+
 ```bash
 scripts/backup-pgdump.sh  # back up the shop with pg_dump, then list the backups
 ```
@@ -47,6 +50,27 @@ scripts/backup-pgdump.sh  # back up the shop with pg_dump, then list the backups
 The dump uses PostgreSQL's compressed format (`pg_dump -Fc`) and is named by
 time, for example `pgdump/shop-20261228T130439Z.dump`. The script checks that
 `pg_restore` can read it before uploading it.
+
+### pgBackRest
+
+```bash
+scripts/backup-pgbackrest.sh  # a full backup, then the list of backups
+```
+
+The live database runs in our own image: PostgreSQL 18.7 with pgBackRest
+2.60.2 ([`lab/postgres/`](lab/postgres/)). Two kinds of copy go to the bucket,
+under `pgbackrest/`:
+
+- **Full backups**: the database's files, compressed with zstd. The two newest
+  are kept.
+- **WAL archive**: PostgreSQL's log of every change. Each finished WAL file is
+  sent as soon as it is done, and at least once a minute. With a full backup,
+  it can rebuild the database up to any moment.
+
+pgBackRest only talks to S3 over HTTPS. `scripts/up.sh` makes a small
+certificate authority of its own the first time, signs a certificate for
+SeaweedFS (port 8443), and pgBackRest checks it against that CA. It then runs
+`pgbackrest check`, which proves a WAL file can reach the bucket.
 
 ## Restore and check
 
@@ -89,9 +113,10 @@ RESULT: PASS
 ## Checks
 
 Every pull request starts the lab, checks that orders keep coming, makes two
-pg_dump backups, restores the newest and checks it. It also tests the Go code
-and runs the pre-commit checks (secrets, YAML, shell scripts, workflows) and
-scans the whole history for secrets. Run the same checks on your own machine:
+pg_dump backups, restores the newest and checks it, and makes a pgBackRest
+backup. It also tests the Go code and runs the pre-commit checks (secrets,
+YAML, shell scripts, workflows) and scans the whole history for secrets. Run the
+same checks on your own machine:
 
 ```bash
 pre-commit install          # once, so they run before every commit

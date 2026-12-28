@@ -84,6 +84,12 @@ jobs:
       - name: Restore the newest backup and check it
         run: scripts/verify-pgdump.sh
 
+      - name: Back up with pgBackRest
+        run: |
+          scripts/backup-pgbackrest.sh | tee work/pgbackrest.log
+          grep -q 'status: ok' work/pgbackrest.log
+          grep -q 'full backup:' work/pgbackrest.log
+
       - name: Keep the report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
