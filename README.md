@@ -206,12 +206,12 @@ optional: without `RESULTS_URL`, the tool runs the same and only skips it.
 
 ## Checks
 
-Every pull request starts the lab, checks that orders keep coming, makes two
-pg_dump backups and a pgBackRest backup, restores and checks both, and runs
-the accident drill and the bad-backup drill, then checks Grafana can read the
-results. It also tests the Go code and runs the pre-commit checks (secrets,
-YAML, shell scripts, workflows) and scans the whole history for secrets. Run the
-same checks on your own machine:
+Every pull request, and a run every Monday on its own, starts the lab, checks
+that orders keep coming, makes two pg_dump backups and a pgBackRest backup,
+restores and checks both, and runs the accident drill and the bad-backup drill,
+then checks Grafana can read the results. It also tests the Go code and runs the
+pre-commit checks (secrets, YAML, shell scripts, workflows) and scans the whole
+history for secrets. Run the same checks on your own machine:
 
 ```bash
 pre-commit install          # once, so they run before every commit

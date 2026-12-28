@@ -1,10 +1,14 @@
 name: ci
 
-# Quick checks on every pull request and on main.
+# On every pull request and on main, every Monday at 06:00 UTC (so the repo
+# keeps proving the drills work when nobody pushes), and by hand.
 on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
 
 permissions:
   contents: read
