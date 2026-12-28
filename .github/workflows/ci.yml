@@ -59,6 +59,13 @@ jobs:
           echo "Orders: $before, then $after"
           test "$after" -gt "$before"
 
+      - name: Back up with pg_dump, twice
+        run: |
+          scripts/backup-pgdump.sh
+          sleep 1
+          scripts/backup-pgdump.sh | tee work/backup.log
+          test "$(grep -c 'pgdump/shop-' work/backup.log)" -eq 2
+
       - name: Remove the lab
         if: always()
         run: scripts/down.sh
