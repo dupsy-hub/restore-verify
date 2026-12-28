@@ -145,3 +145,22 @@ func TestDescribe(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+func TestNewestFromInfo(t *testing.T) {
+	info := `[{"name": "shop", "backup": [
+	  {"label": "20261228-142056F", "error": false, "info": {"repository": {"size": 3824365}}, "timestamp": {"stop": 1798467661}},
+	  {"label": "20261228-150000F", "error": false, "info": {"repository": {"size": 4000000}}, "timestamp": {"stop": 1798470000}},
+	  {"label": "20261228-160000F", "error": true,  "info": {"repository": {"size": 1}},       "timestamp": {"stop": 1798480000}}
+	]}]`
+	b, err := newestFromInfo([]byte(info))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.Key != "pgbackrest/shop/20261228-150000F" || b.Size != 4000000 {
+		t.Errorf("got %+v, want the newest backup without errors", b)
+	}
+
+	if _, err := newestFromInfo([]byte(`[{"name": "shop", "backup": []}]`)); err == nil {
+		t.Error("want an error when there are no backups")
+	}
+}

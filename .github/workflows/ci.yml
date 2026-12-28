@@ -81,7 +81,7 @@ jobs:
           scripts/backup-pgdump.sh | tee work/backup.log
           test "$(grep -c 'pgdump/shop-' work/backup.log)" -eq 2
 
-      - name: Restore the newest backup and check it
+      - name: Restore the newest pg_dump backup and check it
         run: scripts/verify-pgdump.sh
 
       - name: Back up with pgBackRest
@@ -89,6 +89,9 @@ jobs:
           scripts/backup-pgbackrest.sh | tee work/pgbackrest.log
           grep -q 'status: ok' work/pgbackrest.log
           grep -q 'full backup:' work/pgbackrest.log
+
+      - name: Restore the pgBackRest backup, replay the WAL and check it
+        run: scripts/verify-pgbackrest.sh
 
       - name: Keep the report
         if: always()
