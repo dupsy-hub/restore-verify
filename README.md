@@ -6,9 +6,28 @@ It restores the latest backup into a throwaway database, checks the data, and
 reports pass or fail, how long the restore took and how old the data was. It
 works with two kinds of backup: pg_dump and pgBackRest.
 
-> Status: both kinds of backup are restored and checked, a restore to the moment
-> before an accident is proven, bad backups are caught, and every result is on a
-> Grafana dashboard.
+> Status: complete, [v1.0.0](CHANGELOG.md). Both kinds of backup are restored
+> and checked, a restore to the moment before an accident is proven, bad backups
+> are caught, and every result is on a Grafana dashboard.
+
+## Try it
+
+Everything runs on one machine with Docker and Go, for $0:
+
+```bash
+scripts/up.sh                 # start the lab
+scripts/backup-pgdump.sh      # a pg_dump backup
+scripts/backup-pgbackrest.sh  # a pgBackRest full backup
+scripts/verify-pgdump.sh      # restore and check the pg_dump backup
+scripts/verify-pgbackrest.sh  # restore and check the pgBackRest backup
+scripts/pitr-drill.sh         # the accident drill: DELETE FROM orders, then the rescue
+scripts/bad-backup-drill.sh   # five bad backups, each must FAIL
+scripts/down.sh               # remove everything
+```
+
+Then look at the dashboard on <http://localhost:3000>, the database on
+<http://localhost:8080>, the backups on <http://localhost:8888/buckets/backups/>,
+and each run's report in `work/reports/`.
 
 ## The lab
 
@@ -218,6 +237,17 @@ pre-commit install          # once, so they run before every commit
 pre-commit run --all-files  # any time
 go vet ./... && go test ./...
 ```
+
+## Known limits
+
+- One machine, and nothing is kept: `scripts/down.sh` removes the data, the
+  backups and the passwords. The backups sit on the same machine as the
+  database, which a real setup must never do.
+- The backups are not encrypted (pgBackRest can, with one setting), and the
+  certificates come from a small CA made for the lab.
+- The file browser on port 8888 asks for no password. It is open to this machine
+  only.
+- The checks in `checks.yaml` fit this shop. Another database needs its own.
 
 ## Licence
 
